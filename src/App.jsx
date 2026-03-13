@@ -39,7 +39,7 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
-  // ── Cargar tablas ──
+  
   useEffect(() => {
     supabase.from("bingo_tables").select("*").order("id")
       .then(({ data, error }) => {
@@ -48,7 +48,7 @@ export default function App() {
       });
   }, []);
 
-  // ── Realtime ──
+ 
   useEffect(() => {
     const ch = supabase
       .channel("bt")
@@ -58,13 +58,13 @@ export default function App() {
     return () => supabase.removeChannel(ch);
   }, []);
 
-  // ── Countdown tick ──
+  
   useEffect(() => {
     const id = setInterval(() => setTick(x => x + 1), 1000);
     return () => clearInterval(id);
   }, []);
 
-  // ── Auto-expirar reservas ──
+ 
   useEffect(() => {
     const now = Date.now();
     tables.forEach(t => {
@@ -75,16 +75,16 @@ export default function App() {
         }).eq("id", t.id);
       }
     });
-  }, [tick]); // eslint-disable-line
+  }, [tick]); 
 
-  // ── Toast ──
+  
   const showToast = (msg, type = "success") => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast({ msg, type });
     toastTimer.current = setTimeout(() => setToast(null), 3500);
   };
 
-  // ── Stats ──
+  
   const stats = useMemo(() => {
     const available = tables.filter(t => t.status === "available").length;
     const reserved  = tables.filter(t => t.status === "reserved").length;
