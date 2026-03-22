@@ -49,11 +49,13 @@ export default function App() {
   }, []);
 
  
-  useEffect(() => {
+ useEffect(() => {
     const ch = supabase
       .channel("bt")
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "bingo_tables" },
-        ({ new: row }) => setTables(prev => prev.map(t => t.id === row.id ? row : t))
+        ({ new: row }) => {
+          setTables(prev => prev.map(t => t.id === row.id ? row : t));
+        }
       ).subscribe();
     return () => supabase.removeChannel(ch);
   }, []);
@@ -113,15 +115,14 @@ export default function App() {
   };
 
   const reserveTable = async (tableId, name, whatsapp) => {
-    const now     = new Date();
-    const expires = new Date(now.getTime() + RESERVE_HOURS * 3600000);
-    const ok = await dbUpdate(tableId, {
-      status: "reserved", buyer: name, whatsapp,
-      reserved_at: now.toISOString(), expires_at: expires.toISOString(), paid: false,
-    });
-    if (ok) showToast(`✅ Tabla #${tableId} reservada por 2 horas`);
-    else    showToast("Error al reservar, intenta de nuevo", "error");
-    return ok;
+      const now     = new Date();
+      const expires = new Date(now.getTime() + RESERVE_HOURS * 3600000);
+      const ok = await dbUpdate(tableId, {
+        status: "reserved", buyer: name, whatsapp,
+        reserved_at: now.toISOString(), expires_at: expires.toISOString(), paid: false,
+      });
+      if (!ok) showToast("Error al reservar, intenta de nuevo", "error");
+      return ok;
   };
 
   const confirmPayment = async (id) => {
@@ -197,7 +198,7 @@ export default function App() {
           onClose={() => setModal(null)}
           onSubmit={async (name, whatsapp) => {
             const ok = await reserveTable(modal.table.id, name, whatsapp);
-            if (ok) setModal(null);
+            return ok;
           }}
         />
       )}
@@ -411,38 +412,103 @@ function LoginForm({ onSuccess }) {
   );
 }
 
-// ─── MODAL RESERVAR ───────────────────────────────────────────────────────────
 function ReserveModal({ table, onClose, onSubmit }) {
-  const [name, setName]       = useState("");
-  const [whatsapp, setWhatsapp] = useState("");
-  const [error, setError]     = useState("");
-  const [loading, setLoading] = useState(false);
+  const [step, setStep]           = useState(1);
+  const [name, setName]           = useState("");
+  const [whatsapp, setWhatsapp]   = useState("");
+  const [error, setError]         = useState("");
+  const [loading, setLoading]     = useState(false);
 
-  const handleSubmit = async () => {
+  const handleReserve = async () => {
     if (!name.trim())     { setError("Ingresa tu nombre"); return; }
     if (!whatsapp.trim()) { setError("Ingresa tu WhatsApp"); return; }
     setLoading(true);
-    await onSubmit(name.trim(), whatsapp.trim());
+    const ok = await onSubmit(name.trim(), whatsapp.trim());
     setLoading(false);
+    if (ok) setStep(2);
   };
 
   return (
-    <Modal onClose={onClose}>
-      <h2 className="modal-title">🎟 Tabla #{table.id}</h2>
-      <p className="modal-desc">
-        Precio: <strong className="yellow">{cop(PRICE)}</strong><br />
-        Se reservará por <strong>2 horas</strong> mientras realizas el pago.<br />
-        Luego envía el comprobante al admin por WhatsApp.
-      </p>
-      <Field label="Tu nombre" value={name} onChange={setName} placeholder="Nombre completo" />
-      <Field label="WhatsApp" value={whatsapp} onChange={setWhatsapp} placeholder="+57 300 000 0000" />
-      {error && <p className="field-error">{error}</p>}
-      <div className="modal-actions">
-        <button className="btn-ghost btn-md" onClick={onClose}>Cancelar</button>
-        <button className="btn-primary btn-md" onClick={handleSubmit} disabled={loading}>
-          {loading ? "Reservando..." : "Reservar tabla"}
-        </button>
-      </div>
+    <Modal onClose={onClose} locked={step === 2}>
+      {step === 1 && (
+        <>
+          <h2 className="modal-title">🎟 Tabla #{table.id}</h2>
+          <p className="modal-desc">
+            Precio: <strong className="yellow">{cop(PRICE)}</strong> · Se reserva por <strong>2 horas</strong>
+          </p>
+          <Field label="Tu nombre" value={name} onChange={setName} placeholder="Nombre completo" />
+          <Field label="Tu WhatsApp" value={whatsapp} onChange={setWhatsapp} placeholder="300 000 0000" />
+          {error && <p className="field-error">{error}</p>}
+          <div className="modal-actions">
+            <button className="btn-ghost btn-md" onClick={onClose}>Cancelar</button>
+            <button className="btn-primary btn-md" onClick={handleReserve} disabled={loading}>
+              {loading ? "Reservando..." : "Reservar tabla"}
+            </button>
+          </div>
+        </>
+      )}
+
+      {step === 2 && (
+        <>
+          <div style={{ textAlign: "center", marginBottom: 20 }}>
+            <span style={{ fontSize: 40 }}>✅</span>
+            <h2 className="modal-title" style={{ marginTop: 8 }}>¡Tabla #{table.id} reservada!</h2>
+            <p style={{ fontSize: 16, color: "var(--text)", marginTop: 6, fontWeight: 600 }}>
+              Tienes <strong style={{ color: "var(--yellow)", fontSize: 18 }}>2 horas</strong> para completar el pago
+            </p>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{
+              background: "#0a1628", border: "1px solid #1e3a5f",
+              borderRadius: 12, padding: "14px 16px",
+              display: "flex", alignItems: "center", gap: 12,
+            }}>
+              <span style={{ fontSize: 24, flexShrink: 0 }}>1️⃣</span>
+              <div>
+                <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 3 }}>PAGA POR NEQUI</p>
+                <p style={{ fontSize: 22, fontWeight: 800, color: "var(--yellow)", letterSpacing: 1 }}>
+                  300 852 0063
+                </p>
+                <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
+                  Valor: <strong style={{ color: "var(--text)" }}>{cop(PRICE)}</strong>
+                </p>
+              </div>
+            </div>
+
+            <div style={{
+              background: "#0a1f14", border: "1px solid #14532d",
+              borderRadius: 12, padding: "14px 16px",
+              display: "flex", alignItems: "center", gap: 12,
+            }}>
+              <span style={{ fontSize: 24, flexShrink: 0 }}>2️⃣</span>
+              <div>
+                <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 3 }}>ENVÍA EL COMPROBANTE</p>
+                <p style={{ fontSize: 22, fontWeight: 800, color: "var(--green)", letterSpacing: 1 }}>
+                  318 445 8965
+                </p>
+                <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
+                  Por WhatsApp · Ahí recibirás tu tabla
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <button
+            className="btn-primary btn-md"
+            style={{ width: "100%", marginTop: 20 }}
+            onClick={() => {
+              window.open(`https://wa.me/573184458965?text=Hola,%20reservé%20la%20tabla%20%23${table.id}.%20Adjunto%20mi%20comprobante%20de%20pago.`, "_blank");
+            }}
+          >
+            📲 Abrir WhatsApp para enviar comprobante
+          </button>
+
+          <button className="btn-ghost btn-md" style={{ width: "100%", marginTop: 8 }} onClick={onClose}>
+            Listo, lo haré después
+          </button>
+        </>
+      )}
     </Modal>
   );
 }
@@ -495,9 +561,9 @@ function EditModal({ table, onClose, onSave }) {
 }
 
 // ─── COMPONENTES PEQUEÑOS ─────────────────────────────────────────────────────
-function Modal({ children, onClose }) {
+function Modal({ children, onClose, locked = false }) {
   return (
-    <div className="overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" onClick={e => !locked && e.target === e.currentTarget && onClose()}>
       <div className="modal-box">{children}</div>
     </div>
   );
