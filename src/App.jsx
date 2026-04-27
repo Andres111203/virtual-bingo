@@ -4,7 +4,7 @@ import { supabase } from "./supabaseClient";
 
 const PRICE = 3000;
 const PRIZE_PERCENT = 0.7;
-const RESERVE_HOURS = 2;
+const RESERVE_HOURS = 0.116;
 
 
 const cop = (n) =>
