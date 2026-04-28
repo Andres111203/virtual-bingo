@@ -1,11 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from "./supabaseClient";
 
-
 const PRICE = 3000;
 const PRIZE_PERCENT = 0.7;
-const RESERVE_HOURS = 0.116;
-
+const RESERVE_HOURS = 0.116; 
 
 const cop = (n) =>
   new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(n);
@@ -20,7 +18,6 @@ const timeLeft = (expiresAt) => {
   return `${h}h ${m}m ${s}s`;
 };
 
-
 export default function App() {
   const [tables, setTables]           = useState([]);
   const [session, setSession]         = useState(null);
@@ -29,6 +26,7 @@ export default function App() {
   const [toast, setToast]             = useState(null);
   const [tick, setTick]               = useState(0);
   const [adminFilter, setAdminFilter] = useState("all");
+  const [reservedTable, setReservedTable] = useState(null);
   const toastTimer                    = useRef(null);
   const isAdminRoute                  = window.location.pathname === "/admin";
 
@@ -39,7 +37,7 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
-  
+  // ── Cargar tablas ──
   useEffect(() => {
     supabase.from("bingo_tables").select("*").order("id")
       .then(({ data, error }) => {
@@ -48,25 +46,23 @@ export default function App() {
       });
   }, []);
 
- 
- useEffect(() => {
+  // ── Realtime ──
+  useEffect(() => {
     const ch = supabase
       .channel("bt")
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "bingo_tables" },
-        ({ new: row }) => {
-          setTables(prev => prev.map(t => t.id === row.id ? row : t));
-        }
+        ({ new: row }) => setTables(prev => prev.map(t => t.id === row.id ? row : t))
       ).subscribe();
     return () => supabase.removeChannel(ch);
   }, []);
 
-  
+  // ── Tick countdown ──
   useEffect(() => {
     const id = setInterval(() => setTick(x => x + 1), 1000);
     return () => clearInterval(id);
   }, []);
 
- 
+  // ── Auto-expirar reservas (frontend backup) ──
   useEffect(() => {
     const now = Date.now();
     tables.forEach(t => {
@@ -77,16 +73,16 @@ export default function App() {
         }).eq("id", t.id);
       }
     });
-  }, [tick]); 
+  }, [tick]); // eslint-disable-line
 
-  
+  // ── Toast ──
   const showToast = (msg, type = "success") => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast({ msg, type });
     toastTimer.current = setTimeout(() => setToast(null), 3500);
   };
 
-  
+  // ── Stats ──
   const stats = useMemo(() => {
     const available = tables.filter(t => t.status === "available").length;
     const reserved  = tables.filter(t => t.status === "reserved").length;
@@ -96,7 +92,7 @@ export default function App() {
       available, reserved, paid, revenue,
       prize:  Math.floor(revenue * PRIZE_PERCENT),
       profit: Math.floor(revenue * (1 - PRIZE_PERCENT)),
-      total:  255 * PRICE,
+      total:  250 * PRICE,
     };
   }, [tables]);
 
@@ -115,14 +111,14 @@ export default function App() {
   };
 
   const reserveTable = async (tableId, name, whatsapp) => {
-      const now     = new Date();
-      const expires = new Date(now.getTime() + RESERVE_HOURS * 3600000);
-      const ok = await dbUpdate(tableId, {
-        status: "reserved", buyer: name, whatsapp,
-        reserved_at: now.toISOString(), expires_at: expires.toISOString(), paid: false,
-      });
-      if (!ok) showToast("Error al reservar, intenta de nuevo", "error");
-      return ok;
+    const now     = new Date();
+    const expires = new Date(now.getTime() + RESERVE_HOURS * 3600000);
+    const ok = await dbUpdate(tableId, {
+      status: "reserved", buyer: name, whatsapp,
+      reserved_at: now.toISOString(), expires_at: expires.toISOString(), paid: false,
+    });
+    if (!ok) showToast("Error al reservar, intenta de nuevo", "error");
+    return ok;
   };
 
   const confirmPayment = async (id) => {
@@ -149,30 +145,30 @@ export default function App() {
     showToast("Todas las tablas reseteadas", "info");
   };
 
-  // ─── RENDER ───────────────────────────────────────────────────────────────
   return (
     <>
       <style>{CSS}</style>
 
       {toast && <Toast msg={toast.msg} type={toast.type} />}
 
-      {/* ── Ruta /admin sin sesión → pantalla de login ── */}
+      {/* ── Ruta /admin sin sesión → login ── */}
       {!session && isAdminRoute && (
         <div className="login-page">
           <LoginForm onSuccess={() => {}} />
         </div>
       )}
 
-      {/* ── Ruta / sin sesión → vista pública ── */}
+      {/* ── Vista pública ── */}
       {!session && !isAdminRoute && (
         <PublicView
           tables={tables}
           loading={loading}
+          reservedTable={reservedTable}
           onReserve={(table) => setModal({ type: "reserve", table })}
         />
       )}
 
-      {/* ── Sesión activa → vista admin ── */}
+      {/* ── Vista admin ── */}
       {session && (
         <AdminView
           tables={adminTables}
@@ -198,6 +194,7 @@ export default function App() {
           onClose={() => setModal(null)}
           onSubmit={async (name, whatsapp) => {
             const ok = await reserveTable(modal.table.id, name, whatsapp);
+            if (ok) setReservedTable(modal.table.id);
             return ok;
           }}
         />
@@ -219,10 +216,8 @@ export default function App() {
 }
 
 // ─── VISTA PÚBLICA ────────────────────────────────────────────────────────────
-function PublicView({ tables, loading, onReserve }) {
+function PublicView({ tables, loading, onReserve, reservedTable }) {
   const available = tables.filter(t => t.status === "available").length;
-  const paid      = tables.filter(t => t.paid === true).length;
-  const prize     = Math.floor(paid * PRICE * PRIZE_PERCENT);
 
   return (
     <div className="page">
@@ -237,11 +232,6 @@ function PublicView({ tables, loading, onReserve }) {
         <div className="info-item">
           <span className="info-label">Precio</span>
           <span className="info-value yellow">{cop(PRICE)}</span>
-        </div>
-        <div className="info-divider" />
-        <div className="info-item">
-          <span className="info-label">Premio acumulado</span>
-          <span className="info-value green">{cop(prize)}</span>
         </div>
         <div className="info-divider" />
         <div className="info-item">
@@ -266,7 +256,7 @@ function PublicView({ tables, loading, onReserve }) {
       {loading ? (
         <div className="loading">🎱 Cargando tablas...</div>
       ) : (
-        <div className="public-grid">
+        <div className="public-grid" style={{ paddingBottom: reservedTable ? 80 : 16 }}>
           {tables.map(table => {
             const isAvailable = table.status === "available";
             return (
@@ -280,6 +270,37 @@ function PublicView({ tables, loading, onReserve }) {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* ── Banner recordatorio de pago ── */}
+      {reservedTable && (
+        <div style={{
+          position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 100,
+          background: "linear-gradient(135deg, #0d1f35, #0a1628)",
+          borderTop: "2px solid #1e3a5f",
+          padding: "12px 20px",
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+          flexWrap: "wrap", gap: 8,
+        }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ fontSize: 20 }}>🎟</span>
+            <div>
+              <p style={{ fontSize: 11, color: "var(--muted)" }}>Tu tabla reservada</p>
+              <p style={{ fontSize: 16, fontWeight: 800, color: "var(--yellow)" }}>#{reservedTable}</p>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
+            <div>
+              <p style={{ fontSize: 10, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.8 }}>Paga por Nequi</p>
+              <p style={{ fontSize: 15, fontWeight: 800, color: "var(--yellow)" }}>324 5653745</p>
+            </div>
+            <div>
+              <p style={{ fontSize: 10, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.8 }}>Envía comprobante</p>
+              <p style={{ fontSize: 15, fontWeight: 800, color: "var(--green)" }}>318 442 5898</p>
+              <p style={{ fontSize: 15, fontWeight: 800, color: "var(--green)" }}>o al 3166048281</p>
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -412,12 +433,13 @@ function LoginForm({ onSuccess }) {
   );
 }
 
+// ─── MODAL RESERVAR ───────────────────────────────────────────────────────────
 function ReserveModal({ table, onClose, onSubmit }) {
-  const [step, setStep]           = useState(1);
-  const [name, setName]           = useState("");
-  const [whatsapp, setWhatsapp]   = useState("");
-  const [error, setError]         = useState("");
-  const [loading, setLoading]     = useState(false);
+  const [step, setStep]         = useState(1);
+  const [name, setName]         = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [error, setError]       = useState("");
+  const [loading, setLoading]   = useState(false);
 
   const handleReserve = async () => {
     if (!name.trim())     { setError("Ingresa tu nombre"); return; }
@@ -434,7 +456,7 @@ function ReserveModal({ table, onClose, onSubmit }) {
         <>
           <h2 className="modal-title">🎟 Tabla #{table.id}</h2>
           <p className="modal-desc">
-            Precio: <strong className="yellow">{cop(PRICE)}</strong> · Se reserva por <strong>2 horas</strong>
+            Precio: <strong className="yellow">{cop(PRICE)}</strong> · Tienes <strong>3 horas</strong> para pagar
           </p>
           <Field label="Tu nombre" value={name} onChange={setName} placeholder="Nombre completo" />
           <Field label="Tu WhatsApp" value={whatsapp} onChange={setWhatsapp} placeholder="300 000 0000" />
@@ -451,61 +473,48 @@ function ReserveModal({ table, onClose, onSubmit }) {
       {step === 2 && (
         <>
           <div style={{ textAlign: "center", marginBottom: 20 }}>
-            <span style={{ fontSize: 40 }}>✅</span>
-            <h2 className="modal-title" style={{ marginTop: 8 }}>¡Tabla #{table.id} reservada!</h2>
-            <p style={{ fontSize: 16, color: "var(--text)", marginTop: 6, fontWeight: 600 }}>
-              Tienes <strong style={{ color: "var(--yellow)", fontSize: 18 }}>2 horas</strong> para completar el pago
-            </p>
+            <span style={{ fontSize: 36 }}>🎉</span>
+            <h2 className="modal-title" style={{ marginTop: 8 }}>¡Tabla #{table.id} es tuya!</h2>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{
-              background: "#0a1628", border: "1px solid #1e3a5f",
-              borderRadius: 12, padding: "14px 16px",
-              display: "flex", alignItems: "center", gap: 12,
-            }}>
-              <span style={{ fontSize: 24, flexShrink: 0 }}>1️⃣</span>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#0a0a16", borderRadius: 10, padding: "12px 14px" }}>
+              <span style={{ fontSize: 18, flexShrink: 0 }}>1️⃣</span>
               <div>
-                <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 3 }}>PAGA POR NEQUI</p>
-                <p style={{ fontSize: 22, fontWeight: 800, color: "var(--yellow)", letterSpacing: 1 }}>
-                  300 852 0063
-                </p>
-                <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                  Valor: <strong style={{ color: "var(--text)" }}>{cop(PRICE)}</strong>
-                </p>
+                <p style={{ fontSize: 13, color: "var(--text)", fontWeight: 700, marginBottom: 2 }}>Paga por Nequi</p>
+                <p style={{ fontSize: 20, fontWeight: 800, color: "var(--yellow)", letterSpacing: 1 }}>300 852 0063</p>
+                <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>Valor: <strong style={{ color: "var(--text)" }}>{cop(PRICE)}</strong></p>
               </div>
             </div>
 
-            <div style={{
-              background: "#0a1f14", border: "1px solid #14532d",
-              borderRadius: 12, padding: "14px 16px",
-              display: "flex", alignItems: "center", gap: 12,
-            }}>
-              <span style={{ fontSize: 24, flexShrink: 0 }}>2️⃣</span>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#0a0a16", borderRadius: 10, padding: "12px 14px" }}>
+              <span style={{ fontSize: 18, flexShrink: 0 }}>2️⃣</span>
               <div>
-                <p style={{ fontSize: 12, color: "var(--muted)", marginBottom: 3 }}>ENVÍA EL COMPROBANTE</p>
-                <p style={{ fontSize: 22, fontWeight: 800, color: "var(--green)", letterSpacing: 1 }}>
-                  318 445 8965
-                </p>
-                <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                  Por WhatsApp · Ahí recibirás tu tabla
-                </p>
+                <p style={{ fontSize: 13, color: "var(--text)", fontWeight: 700, marginBottom: 2 }}>Envía el comprobante por WhatsApp</p>
+                <p style={{ fontSize: 20, fontWeight: 800, color: "var(--green)", letterSpacing: 1 }}>318 445 8965</p>
+                <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>Ahí te confirmamos tu tabla ✅</p>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#0a0a16", borderRadius: 10, padding: "12px 14px" }}>
+              <span style={{ fontSize: 18, flexShrink: 0 }}>3️⃣</span>
+              <div>
+                <p style={{ fontSize: 13, color: "var(--text)", fontWeight: 700, marginBottom: 2 }}>Te añadimos al grupo</p>
+                <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>Ahí cantaremos el bingo en vivo 🎱</p>
               </div>
             </div>
           </div>
 
-          <button
-            className="btn-primary btn-md"
-            style={{ width: "100%", marginTop: 20 }}
-            onClick={() => {
-              window.open(`https://wa.me/573184458965?text=Hola,%20reservé%20la%20tabla%20%23${table.id}.%20Adjunto%20mi%20comprobante%20de%20pago.`, "_blank");
-            }}
-          >
-            📲 Abrir WhatsApp para enviar comprobante
-          </button>
+          <div style={{
+            background: "#1a0a0a", border: "1px solid #7f1d1d",
+            borderRadius: 10, padding: "10px 14px",
+            fontSize: 12, color: "#fca5a5", marginBottom: 16,
+          }}>
+            ⏰ Tienes <strong>3 horas</strong> para pagar. Si no, tu tabla se libera automáticamente.
+          </div>
 
-          <button className="btn-ghost btn-md" style={{ width: "100%", marginTop: 8 }} onClick={onClose}>
-            Listo, lo haré después
+          <button className="btn-ghost btn-md" style={{ width: "100%" }} onClick={onClose}>
+            Entendido, ya sé qué hacer
           </button>
         </>
       )}
