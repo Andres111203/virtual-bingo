@@ -242,10 +242,10 @@ function PublicView({ tables, loading, onReserve, reservedTable }) {
 
       <div className="instructions">
         <span className="instructions-title">¿Cómo participar?</span>
-        <span>1. Elige una tabla verde</span>
-        <span>2. Registra tu nombre y WhatsApp</span>
-        <span>3. Paga y envía el comprobante al admin</span>
-        <span>4. ¡Espera el sorteo!</span>
+        <span style={{ color: "#fff", fontSize: 14 }}>1. Elige una tabla verde</span>
+        <span style={{ color: "#fff", fontSize: 14 }}>2. Registra tu nombre y WhatsApp</span>
+        <span style={{ color: "#fff", fontSize: 14 }}>3. Paga y envía el comprobante al admin</span>
+        <span style={{ color: "#fff", fontSize: 14 }}>4. ¡Espera el sorteo!</span>
       </div>
 
       <div className="legend">
@@ -442,10 +442,11 @@ function ReserveModal({ table, onClose, onSubmit }) {
   const [loading, setLoading]   = useState(false);
 
   const handleReserve = async () => {
-    if (!name.trim())     { setError("Ingresa tu nombre"); return; }
-    if (!whatsapp.trim()) { setError("Ingresa tu WhatsApp"); return; }
+    if (!name.trim()) { setError("Ingresa tu nombre"); return; }
+    const digits = whatsapp.replace(/\D/g, "");
+    if (!digits || digits.length !== 10) { setError("Ingresa un número de WhatsApp válido de 10 dígitos"); return; }
     setLoading(true);
-    const ok = await onSubmit(name.trim(), whatsapp.trim());
+    const ok = await onSubmit(name.trim(), digits);
     setLoading(false);
     if (ok) setStep(2);
   };
@@ -459,7 +460,16 @@ function ReserveModal({ table, onClose, onSubmit }) {
             Precio: <strong className="yellow">{cop(PRICE)}</strong> · Tienes <strong>3 horas</strong> para pagar
           </p>
           <Field label="Tu nombre" value={name} onChange={setName} placeholder="Nombre completo" />
-          <Field label="Tu WhatsApp" value={whatsapp} onChange={setWhatsapp} placeholder="300 000 0000" />
+          <Field 
+            label="Tu WhatsApp" 
+            value={whatsapp} 
+            onChange={(v) => {
+              const digits = v.replace(/\D/g, "").slice(0, 10);
+              setWhatsapp(digits);
+            }} 
+            placeholder="3000000000" 
+            maxLength={10}
+          />
           {error && <p className="field-error">{error}</p>}
           <div className="modal-actions">
             <button className="btn-ghost btn-md" onClick={onClose}>Cancelar</button>
@@ -482,7 +492,7 @@ function ReserveModal({ table, onClose, onSubmit }) {
               <span style={{ fontSize: 18, flexShrink: 0 }}>1️⃣</span>
               <div>
                 <p style={{ fontSize: 13, color: "var(--text)", fontWeight: 700, marginBottom: 2 }}>Paga por Nequi</p>
-                <p style={{ fontSize: 20, fontWeight: 800, color: "var(--yellow)", letterSpacing: 1 }}>300 852 0063</p>
+                <p style={{ fontSize: 20, fontWeight: 800, color: "var(--yellow)", letterSpacing: 1 }}> 324 5653745</p>
                 <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>Valor: <strong style={{ color: "var(--text)" }}>{cop(PRICE)}</strong></p>
               </div>
             </div>
@@ -491,7 +501,8 @@ function ReserveModal({ table, onClose, onSubmit }) {
               <span style={{ fontSize: 18, flexShrink: 0 }}>2️⃣</span>
               <div>
                 <p style={{ fontSize: 13, color: "var(--text)", fontWeight: 700, marginBottom: 2 }}>Envía el comprobante por WhatsApp</p>
-                <p style={{ fontSize: 20, fontWeight: 800, color: "var(--green)", letterSpacing: 1 }}>318 445 8965</p>
+                <p style={{ fontSize: 20, fontWeight: 800, color: "var(--green)", letterSpacing: 1 }}>318 4425898</p>
+                <p style={{ fontSize: 20, fontWeight: 800, color: "var(--green)", letterSpacing: 1 }}>o al 3166048281</p>
                 <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>Ahí te confirmamos tu tabla ✅</p>
               </div>
             </div>
@@ -578,7 +589,7 @@ function Modal({ children, onClose, locked = false }) {
   );
 }
 
-function Field({ label, value, onChange, placeholder, type = "text", onKeyDown }) {
+function Field({ label, value, onChange, placeholder, type = "text", onKeyDown, maxLength }) {
   return (
     <>
       <label className="field-label">{label}</label>
@@ -589,6 +600,7 @@ function Field({ label, value, onChange, placeholder, type = "text", onKeyDown }
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         onKeyDown={onKeyDown}
+        maxLength={maxLength}
       />
     </>
   );
